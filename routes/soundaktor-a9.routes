@@ -1,0 +1,9 @@
+# title: Soundaktor (A9) diagnostics through the OBD port, for Soundaktor_PQ
+# status: on a bench gateway (1708, flashed with ODIS)
+#
+# The Soundaktor receives UDS requests on 0x71C and sends responses on 0x786. The stock gateway drops both.
+# The route bytes are the same as for the ABS pair 0x713 / 0x77D. The functional request 0x700 already reaches
+# every bus.
+# Put the Soundaktor on the drivetrain CAN (ACAN).
+Diag:71C=ACAN     # tester request -> drivetrain CAN
+ACAN:786=Diag     # module response -> OBD port

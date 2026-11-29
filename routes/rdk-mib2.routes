@@ -1,0 +1,10 @@
+# title: Tyre pressure (RDK) BAP answers to the MIB2 head unit, for Druck_RE -mib2 recipes
+# status: not tested (emulator only, as part of a larger image, 1708)
+#
+# A Druck_RE -mib2 module answers the head unit on its BAP ID 0x6DD. The stock gateway sends 0x6DD from
+# KCAN and ECAN to the cluster only. This file adds the infotainment CAN (ICAN).
+# The ID does not change.
+# The head unit's requests (0x67A) already reach KCAN and ECAN in the stock gateway.
+# Only one RDK is in the car, so forwarding from both buses is safe.
+ECAN:6DD+=ICAN
+KCAN:6DD+=ICAN
