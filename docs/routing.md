@@ -54,6 +54,26 @@ The tool does **not** know what modules send that the gateway ignores. If a modu
 ID, and the gateway drops it today, the two senders will collide. Use the CAN matrix of the car or a log of the target
 bus to make sure that the ID is free there.
 
+### The gateway's own messages, per software version
+
+`bases.json` lists, for each supported SGO and each bus, the IDs that the gateway sends itself (`gateway_tx`).
+
+For 1682 (`7N0907530BL_1682.sgo`), [`tools/gateway_tx.py`](../tools/gateway_tx.py) reads the list from the firmware.
+The gateway sends in two ways:
+
+| Way | Table in 1682 | Bus |
+|---|---|---|
+| Fixed CAN message objects | IDs at `C0B138`, transmit object indices at `C0A646`, bounds per bus at `C0A464` | Exact |
+| Messages that the gateway builds from received signals | `(ID << 2, DLC)` pairs at `C0A250`, ended by `2000` | Not decoded |
+
+The tool does not yet know the bus of each signal message. It puts each of these IDs on every bus. The 1682 list
+therefore contains every ID of the 1708 list on the same bus, plus more. With 1682, the tool can refuse a route that
+would be safe. It does not accept a route that it refuses with 1708.
+
+The 1682 objects include IDs that are not in the 1708 list, for example `5DC` and `3B2` on ACAN, `6D7` and `677` on
+the cluster bus, and `100`, `113`, `150`-`154` on the OBD port. The gateway probably sends some of these only with
+some codings, but the tool treats all of them as sent.
+
 ### Bus load
 
 `ICAN` and `KCAN` run at 100 kbit/s, the other buses at 500 kbit/s. A message with a short cycle time from a fast bus

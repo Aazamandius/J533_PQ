@@ -42,14 +42,19 @@ The tool uses the names in the first column. It also accepts the German name in 
 
 ## The SGO you need
 
-Only one file is supported in version 1:
+These files are supported:
 
-| File | SW | sha256 |
-|---|---|---|
-| `7N0907530BR_1708.sgo` | 1708 | `41999e43d097e1a39a05df69356ef6af45e544b319837a03c2eb502b1ba677ef` |
+| File | SW | sha256 | Tested |
+|---|---|---|---|
+| `7N0907530BR_1708.sgo` | 1708 | `41999e43d097e1a39a05df69356ef6af45e544b319837a03c2eb502b1ba677ef` | On a bench gateway (soundaktor-a9) |
+| `7N0907530BL_1682.sgo` | 1682 | `585c6e9e75fe6fa7dbc0432f615eec2d757c366b6afc1d89c9b33f951d401ffb` | **Not tested** on a gateway |
 
-Older software versions (for example 1682) can come later. Make sure that your tester accepts the 1708 file for your
-gateway before you patch it.
+Make sure that your tester accepts the file for your gateway before you patch it.
+
+For 1682, the list of IDs that the gateway sends itself was read from the firmware with
+[`tools/gateway_tx.py`](tools/gateway_tx.py). For the messages that the gateway builds from signals, the tool does not
+yet know the bus, so it treats each of these IDs as sent on every bus. On 1682 the tool therefore refuses some routes
+that it accepts on 1708. It never accepts a route that it refuses on 1708. Read [`docs/routing.md`](docs/routing.md).
 
 ## Usage
 
@@ -128,7 +133,7 @@ installation list. Version 1 does not change the installation list.
 
 ## Not supported
 
-- Software versions other than 1708, and other gateway part numbers (for example `1K0 907 530`).
+- Software versions other than 1708 and 1682, and other gateway part numbers (for example `1K0 907 530`).
 - 29-bit IDs. The gateway routes only 11-bit IDs.
 - Routes that change the ID or the data of a frame.
 - Programmer dumps. Use the SGO.

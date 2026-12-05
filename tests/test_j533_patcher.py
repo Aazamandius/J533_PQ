@@ -1,7 +1,8 @@
 """Tests on a synthetic SGO (no VW data needed): python -m unittest discover tests
 
-Set J533_SGO to the stock 7N0907530BR_1708.sgo to also check the real file against the output that was
-flashed onto a real gateway."""
+Set J533_SGO to a supported stock SGO (7N0907530BR_1708.sgo or 7N0907530BL_1682.sgo) to also check the real
+file: the output that was flashed onto a real gateway (1708), the shipped route files, and the gateway_tx list
+against the firmware (1682)."""
 import contextlib
 import hashlib
 import io
@@ -219,15 +220,89 @@ class Cli(unittest.TestCase):
                 jp.parse(spec)
 
 
-@unittest.skipUnless(os.environ.get('J533_SGO'), 'set J533_SGO to the stock 7N0907530BR_1708.sgo')
+class Bases(unittest.TestCase):
+    def test_bases_json(self):
+        for h, b in jp.load_bases().items():
+            with self.subTest(b['file']):
+                self.assertRegex(h, r'^[0-9a-f]{64}$')
+                self.assertIn(b['sw'], b['file'])
+                self.assertEqual(sorted(b['gateway_tx']), sorted(jp.BUSES))
+                for ids in b['gateway_tx'].values():
+                    self.assertEqual(ids, sorted(set(ids)))
+                    for i in ids:
+                        self.assertRegex(i, r'^[0-7][0-9A-F]{2}$')
+
+
+class GatewayTx(unittest.TestCase):
+    """tools/gateway_tx.py on a synthetic image with both kinds of gateway messages."""
+
+    def setUp(self):
+        self.gt = _load_tool('gateway_tx')
+
+    def test_derive(self):
+        img = make_image()
+        sig, ids, txo, bnd = 0xC0D000, 0xC0D100, 0xC0D200, 0xC0D300
+        for k, cid in enumerate([0x050, 0x050, 0x1A0]):                  # signal messages
+            struct.pack_into('<HH', img, sig + 4 * k - B, cid << 2, 8)
+        struct.pack_into('<HH', img, sig + 12 - B, 0x2000, 2)
+        objs = [0x7D0, 0x390, 0x800, 0x65D, 0x151, 0x100]                # 0x800: unused object
+        for k, cid in enumerate(objs):
+            struct.pack_into('<H', img, ids + 2 * k - B, cid << 2)
+        struct.pack_into('<5H', img, txo - B, 0, 1, 3, 4, 5)              # object 2 is not a TX object
+        struct.pack_into('<7H', img, bnd - B, 0, 2, 2, 3, 4, 5, 5)       # ACAN 2, ICAN 1, KCAN 1, Diag 1
+        img[0xC0801C - B:0xC0801E - B] = jp.flash_crc(img)[0].to_bytes(2, 'little')
+        raw = make_sgo(img, ((0xC08010, 0xC0F000), (0xC10000, 0xC11000)))
+        self.gt.LAYOUTS[hashlib.sha256(raw).hexdigest()] = {
+            'signal_tx': sig, 'obj_ids': ids, 'obj_count': len(objs), 'tx_objs': txo, 'tx_bounds': bnd}
+        tx = self.gt.gateway_tx(raw)
+        self.assertEqual(tx['ACAN'], ['050', '1A0', '390', '7D0'])
+        self.assertEqual(tx['Cluster'], ['050', '1A0'])
+        self.assertEqual(tx['ICAN'], ['050', '1A0', '65D'])
+        self.assertEqual(tx['KCAN'], ['050', '151', '1A0'])
+        self.assertEqual(tx['Diag'], ['050', '100', '1A0'])
+        self.assertEqual(tx['ECAN'], ['050', '1A0'])
+
+    def test_no_tx_objects(self):
+        # bounds that end at 0 (damaged or foreign data) must give Refused, not IndexError
+        img = make_image()
+        lay = {'signal_tx': 0xC0D000, 'obj_ids': 0xC0D100, 'obj_count': 4, 'tx_objs': 0xC0D200, 'tx_bounds': 0xC0D300}
+        with self.assertRaisesRegex(jp.Refused, 'TX object index list'):
+            self.gt.object_tx(img, lay)
+
+    def test_unknown_build(self):
+        with self.assertRaisesRegex(jp.Refused, 'no table layout'):
+            self.gt.gateway_tx(make_sgo(make_image()))
+
+
+def _load_tool(name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, jp.HERE / 'tools' / (name + '.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@unittest.skipUnless(os.environ.get('J533_SGO'), 'set J533_SGO to a supported stock SGO (1708 or 1682)')
 class RealFile(unittest.TestCase):
+    def setUp(self):
+        self.raw = Path(os.environ['J533_SGO']).read_bytes()
+        self.base = jp.known_base(self.raw, jp.load_bases())
+
     def test_tested_outputs(self):
-        raw = Path(os.environ['J533_SGO']).read_bytes()
-        bases = jp.load_bases()
-        base = jp.known_base(raw, bases)
-        for name, want in base.get('tested', {}).items():
-            out = jp.build(raw, base, jp.read_specs(['@' + name]))[0]
+        for name, want in self.base.get('tested', {}).items():
+            out = jp.build(self.raw, self.base, jp.read_specs(['@' + name]))[0]
             self.assertEqual(hashlib.sha256(out).hexdigest(), want['sha256'], name)
+
+    def test_shipped_routes_build(self):
+        for p in sorted(jp.ROUTES.glob('*.routes')):
+            with self.subTest(p.name):
+                jp.build(self.raw, self.base, jp.read_specs(['@' + str(p)]))
+
+    def test_gateway_tx_matches_firmware(self):
+        gt = _load_tool('gateway_tx')
+        if hashlib.sha256(self.raw).hexdigest() not in gt.LAYOUTS:
+            self.skipTest('no table layout for this build in tools/gateway_tx.py')
+        self.assertEqual(gt.gateway_tx(self.raw), self.base['gateway_tx'])
 
 
 if __name__ == '__main__':
